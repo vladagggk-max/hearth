@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Люблю тебя</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(circle at 50% 48%,#2a0618 0%,#0c0209 45%,#000 100%)}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Сердце и слова «люблю тебя» на разных языках"></canvas>
+<script>
+const tg = window.Telegram?.WebApp;
+if (tg) {
+  tg.ready(); tg.expand();
+  try { tg.setHeaderColor('#1b0716'); tg.setBackgroundColor('#1b0716'); } catch (e) {}
+}
+
+const words = ['Люблю тебя','I love you','Je t’aime','Te quiero','Ti amo','Ich liebe dich',
+  'Eu te amo','Я тебе кохаю','Kocham cię','Seni seviyorum','Σ’ αγαπώ','愛してる','我爱你',
+  '사랑해','أحبك','אני אוהב אותך','मैं तुमसे प्यार करता हूँ','ฉันรักคุณ','Anh yêu em',
+  'Ik hou van jou','Jag älskar dig','Aloha wau iā ʻoe','Nakupenda','Мен сені сүйемін',
+  'Ես քեզ սիրում եմ','მე შენ მიყვარხარ'];
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rising = Array.from({length: 28}, () => ({x: Math.random(), y: Math.random(),
+  s: 8 + Math.random() * 14, v: .02 + Math.random() * .04}));
+let lastSwap = 0;
+let W, H, items = [], sparks = [], start;
+const font = size => `bold ${size}px Georgia, serif`;
+
+// контур сердца
+const shape = Array.from({length: 240}, (_, n) => {
+  const t = n / 240 * Math.PI * 2;
+  return [16 * Math.sin(t) ** 3,
+    -(13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t)) - 2.5];
+});
+let unit, flying = [], lastFly = 0;
+
+// заполняем сердце строками из слов
+function build() {
+  unit = Math.min(W / 35, H / 40);
+  const size = Math.max(8, unit * 1.15);
+  items = [];
+  let n = 0;
+  for (let y = -14; y < 14.5; y += size * 1.1 / unit) {
+    // где строка пересекает контур
+    const xs = [];
+    shape.forEach(([x1, y1], j) => {
+      const [x2, y2] = shape[(j + 1) % shape.length];
+      if ((y1 > y) !== (y2 > y)) xs.push((x1 + (x2 - x1) * (y - y1) / (y2 - y1)) * unit);
+    });
+    xs.sort((p, q) => p - q);
+    for (let j = 0; j + 1 < xs.length; j += 2) {
+      const a = xs[j], b = xs[j + 1], line = [];
+      if (b - a < size) continue;
+      let width = 0;
+      ctx.font = font(size);
+      while (width < b - a) {
+        const text = words[n++ % words.length];
+        const w = ctx.measureText(text).width + size * .35;
+        line.push({text, w});
+        width += w;
+      }
+      const k = (b - a) / width; // подгоняем строку точно по контуру
+      let x = a;
+      for (const word of line) {
+        items.push({text: word.text, size: size * k,
+          x: x + word.w * k / 2, y: y * unit,
+          sx: (Math.random() - .5) * W * 1.6, sy: (Math.random() - .5) * H * 1.6,
+          delay: Math.random() * 2,
+          slot: word.w * k * .94, max: size * k * 1.15, swap: null,
+          color: `hsl(${345 - y + Math.random()*10 - 5} 100% ${60 + Math.random()*24}%)`});
+        x += word.w * k;
+      }
+    }
+  }
+}
+
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  canvas.width = W * d; canvas.height = H * d;
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  build();
+}
+addEventListener('resize', resize); resize();
+
+canvas.addEventListener('pointerdown', e => {
+  for (let i = 0; i < 10; i++) {
+    const angle = i / 10 * Math.PI * 2;
+    sparks.push({x: e.clientX, y: e.clientY, life: 1,
+      vx: Math.cos(angle) * 2.5, vy: Math.sin(angle) * 2.5});
+  }
+  tg?.HapticFeedback?.impactOccurred('light');
+});
+
+function frame(now) {
+  start ??= now;
+  const t = still ? 10 : (now - start) / 1000;
+  ctx.clearRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+  // двойной удар сердца после сборки
+  const p = t % 1.4;
+  const beat = still || t < 4.5 ? 1 :
+    1 + .05*Math.exp(-((p-.1)**2)/.004) + .03*Math.exp(-((p-.38)**2)/.004);
+
+  // мягко поднимающиеся сердечки на фоне
+  ctx.fillStyle = '#ff7aa8';
+  for (const h of rising) {
+    const y = ((h.y - t * h.v) % 1 + 1) % 1;
+    ctx.globalAlpha = .28 * Math.sin(y * Math.PI);
+    ctx.font = `${h.s}px serif`;
+    ctx.fillText('♥', h.x * W + Math.sin(t + h.s) * 10, y * H);
+  }
+
+  // каждые 120 мс одно слово сменяется другим
+  if (t > 4.5 && items.length && now - lastSwap > 120) {
+    const i = items[Math.random() * items.length | 0];
+    if (!i.swap) i.swap = {at: t, text: words[Math.random() * words.length | 0], done: false};
+    lastSwap = now;
+  }
+
+  // светящийся контур, пульсирующий вместе с сердцем
+  ctx.beginPath();
+  for (const [x, y] of shape) ctx.lineTo(W/2 + x*unit*1.05*beat, H/2 + y*unit*1.05*beat);
+  ctx.closePath();
+  ctx.globalAlpha = Math.max(0, Math.min(1, (t - 3) / 2)) * .7;
+  ctx.strokeStyle = '#ff3d77'; ctx.lineWidth = 1.5;
+  ctx.shadowColor = '#ff1f66'; ctx.shadowBlur = 30;
+  ctx.stroke(); ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // слова вылетают из сердца
+  if (!still && t > 4.5 && now - lastFly > 280) {
+    const [x, y] = shape[Math.random() * shape.length | 0];
+    flying.push({x, y, born: t, text: words[Math.random() * words.length | 0]});
+    lastFly = now;
+  }
+  flying = flying.filter(f => t - f.born < 3.5);
+  ctx.fillStyle = '#ffc2d4';
+  for (const f of flying) {
+    const a = (t - f.born) / 3.5;
+    const far = 1 + .75 * (1 - (1 - a) ** 2);
+    ctx.globalAlpha = Math.sin(a * Math.PI);
+    ctx.font = `italic ${11 + a * 9}px Georgia, serif`;
+    const half = ctx.measureText(f.text).width / 2 + 6;
+    const px = Math.max(half, Math.min(W - half, W/2 + f.x*unit*far));
+    ctx.fillText(f.text, px, H/2 + f.y*unit*far);
+  }
+
+  for (const i of items) {
+    const k = Math.max(0, Math.min(1, (t - i.delay) / 2.2));
+    const e = 1 - (1 - k) ** 3;
+    let alpha = e, flash = 0;
+    if (i.swap) {
+      const q = (t - i.swap.at) / 1.4; // длительность смены
+      if (q >= .5 && !i.swap.done) {
+        i.text = i.swap.text; i.swap.done = true;
+        ctx.font = font(i.size);
+        i.size = Math.min(i.max, i.size * i.slot / ctx.measureText(i.text).width);
+      }
+      if (q >= 1) i.swap = null;
+      else {
+        alpha = Math.abs(1 - q * 2);      // гаснет и проявляется
+        flash = q > .5 ? alpha * (1 - alpha) * 4 : 0; // вспышка нового слова
+      }
+    }
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = flash > .4 ? '#fff6d8' : i.color;
+    ctx.shadowColor = '#ffd27a';
+    ctx.shadowBlur = flash * 18;
+    ctx.font = font(i.size);
+    ctx.fillText(i.text, W/2 + (i.sx + (i.x*beat - i.sx) * e),
+                         H/2 + (i.sy + (i.y*beat - i.sy) * e), i.slot);
+  }
+
+  ctx.shadowBlur = 0;
+
+  sparks = sparks.filter(s => s.life > 0);
+  ctx.font = '20px serif';
+  ctx.fillStyle = '#ff5c8a';
+  for (const s of sparks) {
+    s.x += s.vx; s.y += s.vy; s.life -= .018;
+    ctx.globalAlpha = Math.max(0, s.life);
+    ctx.fillText('♥', s.x, s.y);
+  }
+  ctx.globalAlpha = 1;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
