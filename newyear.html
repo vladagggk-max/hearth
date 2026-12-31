@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>С Новым годом</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(circle at 50% 40%,#0d1b3d,#02040c 75%)}
+canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// Имя берётся из ссылки (?name=Аня). Можно и вписать вместо 'любимая'
+const NAME = new URLSearchParams(location.search).get('name') || 'Марюся';
+const tg = window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
+
+const words = ['ты моё чудо','твоя улыбка','мне с тобой тепло','ты самая красивая',
+  'обнимаю крепко','моё счастье','скучаю по тебе','твой смех','ты мне очень нужна',
+  'моя родная','хочу быть рядом','спасибо, что ты есть','ты мой уют'];
+const c = document.getElementById('c'), x = c.getContext('2d');
+const snow = Array.from({length:120}, () => [Math.random(), Math.random(), 1+Math.random()*2, .02+Math.random()*.06]);
+const letter = [
+  [NAME + ',', .14, 'name'],
+  ['пока весь мир считает секунды,', .25],
+  ['я думаю только о тебе.', .30],
+  ['Спасибо за твою улыбку,', .39],
+  ['с ней даже зима теплее.', .44],
+  ['Пусть в новом году у тебя будет', .53],
+  ['много причин смеяться,', .58],
+  ['а я хочу быть одной из них.', .63],
+  ['Я тебя люблю ❤️', .76, 'love'],
+  ['С Новым годом', .86]
+];
+let W, H, tree = [], finale = null, start = null, now = 0;
+
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight; c.width = W*d; c.height = H*d; x.setTransform(d,0,0,d,0,0);
+  tree = [];
+  const rows = 22, step = H*.6/rows, size = Math.min(step*.8, W/28);
+  let n = 0;
+  for (let r = 0; r < rows; r++) {
+    // три яруса ёлки
+    const tier = Math.min(2, Math.floor(r/7.4)), part = (r - tier*7.4)/7.4;
+    const width = W*(.06 + tier*.16 + part*.4);
+    x.font = `bold ${size}px serif`;
+    let line = words[n++ % words.length];
+    while (x.measureText(line).width < width) line += ' ✦ ' + words[n++ % words.length];
+    tree.push({line, width, y: H*.2 + r*step, size, hue: 125 + Math.random()*35});
+  }
+}
+addEventListener('resize', resize); resize();
+
+c.addEventListener('pointerdown', () => {
+  finale = finale === null ? now : null;
+  tg?.HapticFeedback?.impactOccurred('medium');
+});
+
+function text(str, y, size, color) {
+  x.font = `bold ${size}px serif`;
+  x.fillStyle = color;
+  x.fillText(str, W/2, y, W*.9);
+}
+
+function frame(ms) {
+  start ??= ms; now = (ms - start)/1000;
+  x.clearRect(0,0,W,H);
+  x.textAlign = 'center'; x.textBaseline = 'middle'; x.shadowBlur = 0;
+
+  x.fillStyle = '#fff';
+  for (const [sx, sy, r, v] of snow) {
+    x.globalAlpha = .6;
+    x.beginPath();
+    x.arc(sx*W + Math.sin(now + sx*20)*12, ((sy + now*v) % 1)*H, r, 0, 7);
+    x.fill();
+  }
+
+  if (finale === null) {
+    tree.forEach((row, i) => {
+      x.globalAlpha = Math.max(0, Math.min(1, now*9 - (tree.length - i)*.6));
+      text('', 0, row.size, `hsl(${row.hue} 75% ${55 + 12*Math.sin(now*2 + i)}%)`);
+      x.fillText(row.line, W/2, row.y, row.width);
+      // гирлянда
+      x.fillStyle = ['#ff4d6d','#ffd166','#4cc9f0'][(i + Math.floor(now*2)) % 3];
+      x.beginPath(); x.arc(W/2 + (i%2 ? 1 : -1)*row.width/2, row.y, 4, 0, 7); x.fill();
+    });
+    x.globalAlpha = 1; x.shadowColor = '#ffd166'; x.shadowBlur = 25;
+    text('★', H*.155, 48, '#ffd166');
+    x.shadowBlur = 0; x.globalAlpha = .5 + .5*Math.sin(now*3);
+    text('нажми на ёлку', H*.88, 18, '#fff');
+  } else {
+    const t = now - finale;
+    // небесные фонарики
+    for (let k = 0; k < 16; k++) {
+      const p = (t*(.035 + (k%4)*.008) + k*.137) % 1;
+      const px = W*((k*.618) % 1) + Math.sin(t + k)*14, py = H*(1.1 - p*1.2);
+      const r = 7 + (k%3)*4;
+      const g = x.createLinearGradient(0, py - r, 0, py + r);
+      g.addColorStop(0, '#ff7b39'); g.addColorStop(1, '#ffe29a');
+      x.globalAlpha = Math.min(.75, t/2);
+      x.shadowColor = '#ff9b3d'; x.shadowBlur = 25; x.fillStyle = g;
+      x.beginPath();
+      x.moveTo(px - r, py - r); x.quadraticCurveTo(px, py - r*1.8, px + r, py - r);
+      x.lineTo(px + r*.65, py + r); x.lineTo(px - r*.65, py + r);
+      x.fill();
+    }
+    // письмо: строка за строкой
+    x.shadowColor = '#000'; x.shadowBlur = 8;
+    const body = Math.min(21, W*.052);
+    letter.forEach(([str, pos, kind], i) => {
+      const k = Math.max(0, Math.min(1, (t - .5 - i*1.1) / 1.4));
+      if (!k) return;
+      x.globalAlpha = k;
+      const size = kind === 'name' ? body*2.2 : kind === 'love' ? body*1.8 : body;
+      const color = kind === 'name' ? '#ffe29a' : kind === 'love' ? '#ff8fab' : '#fff';
+      x.font = `italic ${kind ? 'bold ' : ''}${size}px Georgia, serif`;
+      x.fillStyle = color;
+      x.fillText(str, W/2, H*pos + (1 - k)*14, W*.9);
+    });
+  }
+  x.globalAlpha = 1;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
