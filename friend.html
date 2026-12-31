@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Не нажимай</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%;touch-action:none}
+#m{position:fixed;inset:0;margin:auto;width:min(86vw,360px);height:max-content;color:#fff;font:bold 17px monospace;text-align:center;pointer-events:none}
+.row{margin:14px 0;text-align:left}
+.bar{height:10px;margin-top:5px;background:#17233a}
+.bar i{display:block;height:100%;width:0;background:#7dffb0}
+.card{padding:4px;border-radius:22px;background:linear-gradient(130deg,#ffd700,#ff5ec4,#4cc9f0,#ffd700);animation:flip 1.2s ease-out;box-shadow:0 0 45px #ffc93c99}
+.card div{border-radius:19px;background:#140f28;padding:26px 18px;line-height:1.6}
+.card h1{font-size:46px;margin:6px 0;color:#ffd700}
+@keyframes flip{from{transform:perspective(700px) rotateY(540deg) scale(.2)}}
+.flake{position:fixed;top:-20px;color:#fff;pointer-events:none;animation:fall linear infinite}
+@keyframes fall{to{transform:translate(30px,110vh) rotate(360deg)}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="m"></div>
+<script>
+const NAME = 'АРТЁМ';
+const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand();
+const c = document.getElementById('c'), x = c.getContext('2d');
+const N = 1500, rnd = (a = 1) => (Math.random() - .5) * a;
+let W, H, start = null, audio, last = -1, shake = 0;
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight; c.width = W*d; c.height = H*d; x.setTransform(d,0,0,d,0,0);
+  shapes = {};
+}
+let shapes = {};
+addEventListener('resize', resize); resize();
+
+// точки, из которых складывается надпись
+function textPoints(lines) {
+  if (shapes[lines]) return shapes[lines];
+  const o = document.createElement('canvas'); o.width = W; o.height = H;
+  const g = o.getContext('2d'), parts = lines.split('|');
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '900 100px sans-serif';
+  const size = Math.min(150, 100 * W*.9 / Math.max(...parts.map(p => g.measureText(p).width)));
+  g.font = `900 ${size}px sans-serif`;
+  parts.forEach((p, i) => g.fillText(p, W/2, H/2 + (i - (parts.length-1)/2)*size*1.15));
+  const data = g.getImageData(0, 0, W, H).data, pts = [];
+  for (let y = 0; y < H; y += 3) for (let px = 0; px < W; px += 3)
+    if (data[(y*W + px)*4 + 3] > 128) pts.push([px - W/2, y - H/2]);
+  pts.sort(() => Math.random() - .5);
+  return shapes[lines] = pts;
+}
+
+const dots = Array.from({length: N}, (_, i) => ({x: rnd(900), y: rnd(1600), vx: 0, vy: 0, i}));
+const stars = Array.from({length: 250}, () => ({x: rnd(2), y: rnd(2), z: Math.random()}));
+
+function sound(freq, dur = .4, type = 'triangle', vol = .12, to) {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(g).connect(audio.destination); o.start(); o.stop(t + dur);
+}
+function boom() {
+  shake = 18; sound(160, .8, 'sawtooth', .25, 30);
+  [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => sound(f, .7), i*90));
+  tg?.HapticFeedback?.impactOccurred('heavy'); navigator.vibrate?.(120);
+  for (const d of dots) { d.vx = rnd(50); d.vy = rnd(50); }
+}
+
+c.addEventListener('pointerdown', () => {
+  if (start !== null) return;
+  try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {}
+  start = performance.now(); last = -1;
+  sound(60, 3, 'sawtooth', .12, 900);
+});
+
+// сцены: [начало в секундах, что показать]
+const scenes = [[3,'3'],[4,'2'],[5,'1'],[6,'tree'],[11,'']];
+const m = document.getElementById('m');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+for (let i = 0; i < 40; i++) {
+  const f = document.createElement('span');
+  f.className = 'flake'; f.textContent = '❄';
+  f.style.cssText = `left:${Math.random()*100}vw;font-size:${8+Math.random()*12}px;opacity:${.3+Math.random()*.4};animation-duration:${5+Math.random()*7}s;animation-delay:-${Math.random()*12}s`;
+  document.body.append(f);
+}
+
+async function story() {
+  m.innerHTML = '<p>⚠️ Под ёлкой обнаружен неопознанный друг.<br>Сканирую…</p>';
+  for (const [title, value] of [['Надёжность',100],['Уровень приколов',146],
+      ['Шанс, что ответит «ща»',99],['Шанс найти второго такого',0]]) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `${title}: <b>0%</b><div class="bar"><i></i></div>`;
+    m.append(row);
+    for (let k = 1; k <= 30; k++) {
+      const v = Math.round(value*k/30);
+      row.querySelector('b').textContent = v + '%';
+      row.querySelector('i').style.width = Math.min(v, 100) + '%';
+      await wait(25);
+    }
+    sound(880, .2);
+    await wait(350);
+  }
+  await wait(900);
+  m.innerHTML = '<p style="font-size:24px">А ты думаешь, я забыл,<br>как тебя зовут?</p>';
+  await wait(2500);
+  m.innerHTML = '<p style="font-size:64px">Нет.</p>';
+  await wait(1400);
+  boom();
+  m.innerHTML = `<div class="card"><div>🎄 ★★★★★ 🎄<h1>${NAME}</h1>
+    Редкость: легендарная<br>Класс: брат по жизни<br>Тираж: 1 штука<br><br>
+    С Новым годом, брат!<br>Ты лучший друг 🤝</div></div>`;
+  await wait(5500);
+  m.innerHTML = '';
+  const lines = ['С Новым годом, брат! 🎄',
+    'Пока все режут оливье и ждут куранты, хочу сказать тебе важное.',
+    'Спасибо, что ты есть.',
+    'За все наши приколы, над которыми смеёмся только мы.',
+    'За то, что с тобой можно и поржать, и нормально поговорить.',
+    'Пусть в новом году у тебя всё получается.',
+    'Пусть будет больше денег, побед и крутых дней.',
+    'Здоровья тебе и твоим близким.',
+    'А если что-то пойдёт не так, ты знаешь, кому писать.',
+    'Ты лучший друг 🤝'];
+  for (const line of lines) {
+    const p = document.createElement('p');
+    p.textContent = line;
+    p.style.cssText = 'margin:10px 0;opacity:0;transform:translateY(12px);transition:1s;text-shadow:0 0 8px #000,0 0 14px #000';
+    m.append(p);
+    await wait(60);
+    p.style.opacity = 1; p.style.transform = 'none';
+    sound(660, .25, 'sine', .05);
+    await wait(1600);
+  }
+}
+
+function glow(str, y, size, color, alpha = 1) {
+  x.globalAlpha = alpha; x.fillStyle = color; x.textAlign = 'center';
+  x.font = `bold ${size}px sans-serif`; x.fillText(str, W/2, y, W*.92);
+}
+
+function frame(now) {
+  const t = start === null ? -1 : (now - start)/1000;
+  x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
+  x.fillStyle = 'rgba(2,3,14,.35)'; x.fillRect(0, 0, W, H);
+  x.save(); x.translate(rnd(shake), rnd(shake)); shake *= .9;
+  x.globalCompositeOperation = 'lighter';
+
+  // звёзды, при старте гиперпрыжок
+  const speed = t >= 0 && t < 3 ? .002 + t*t*.004 : .0015;
+  for (const s of stars) {
+    s.z -= speed; if (s.z <= .02) Object.assign(s, {x: rnd(2), y: rnd(2), z: 1});
+    const px = W/2 + s.x/s.z*W*.5, py = H/2 + s.y/s.z*H*.5;
+    const k = 1 + speed*6;
+    x.globalAlpha = 1 - s.z; x.strokeStyle = '#bfe4ff'; x.lineWidth = 1.5;
+    x.beginPath(); x.moveTo(px, py);
+    x.lineTo(W/2 + (px - W/2)*k + 1, H/2 + (py - H/2)*k); x.stroke();
+  }
+
+  let scene = -1;
+  scenes.forEach(([at], i) => { if (t >= at) scene = i; });
+  if (scene !== last && scene >= 0) { last = scene; boom(); if (scenes[scene][1] === '') story(); }
+
+  if (scene >= 0 && scenes[scene][1] !== '') {
+    const name = scenes[scene][1], pts = name === 'tree' ? null : textPoints(name);
+    for (const d of dots) {
+      let tx, ty, hue = (d.i*.12 + t*60) % 360, light = 65;
+      if (pts) { const p = pts[d.i % pts.length]; tx = W/2 + p[0]; ty = H/2 + p[1]; }
+      else {
+        // объёмная вращающаяся ёлка
+        const h = d.i/N, a = d.i*.35 + t*1.6, r = h*Math.min(W*.4, 170)*(.7 + .3*((h*7) % 1));
+        const depth = Math.sin(a);
+        tx = W/2 + Math.cos(a)*r; ty = H*.2 + h*H*.55 + depth*r*.18;
+        hue = d.i % 17 === 0 ? (d.i*47) % 360 : d.i < 40 ? 48 : 135;
+        light = 45 + depth*20;
+      }
+      d.vx = (d.vx + (tx - d.x)*.02)*.85; d.vy = (d.vy + (ty - d.y)*.02)*.85;
+      d.x += d.vx; d.y += d.vy;
+      x.globalAlpha = .9; x.fillStyle = `hsl(${hue} 100% ${light}%)`;
+      x.fillRect(d.x, d.y, 2.6, 2.6);
+    }
+    if (name === 'tree') {
+      glow('★', H*.2, 46, '#ffd166');
+      glow('Под ёлкой нашёлся брат', H*.85, 20, '#fff');
+    }
+  }
+  if (t < 0) {
+    glow('⚠️ НЕ НАЖИМАЙ', H*.46, 30, '#ff4d6d', .7 + .3*Math.sin(now/200));
+    glow('(включи звук)', H*.54, 16, '#fff');
+  }
+  x.restore();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
